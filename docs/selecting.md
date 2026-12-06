@@ -28,7 +28,16 @@ Albums in folders are listed and selected by their path, e.g. `Trips/2024/Italy`
 
 The list also contains the albums iCloud makes itself, such as `Favorites`, `Videos`, `Screenshots` and `Hidden`. Hidden photos are only downloaded with `--album Hidden`. A shared library only has these iCloud albums, not albums of its own.
 
-Album names are not used for folders: assets from all albums go into the normal [folder structure](folder-structure).
+Each selected album gets its own [folder structure](folder-structure). A photo that belongs to two selected albums is saved in both folders.
+
+Use `--auto-discovery-album` to discover albums on each run. It excludes Hidden and Recently Deleted. Repeat `--exclude-album` with the full album paths to skip more albums. With [`--watch-with-interval`](watch-with-interval-parameter), newly added albums are picked up on the next pass.
+
+```bash
+icloudpd --username my@email.address --directory /photos --auto-discovery-album \
+  --exclude-album "Screenshots" --watch-with-interval 3600
+```
+
+Automatic discovery backs up albums. To include every asset in the library, run a whole-library download without album selection. Local deletion and orphan pruning require a whole-library download. Options that delete from iCloud after downloading require one album or a whole-library download.
 
 ## Recent Assets
 

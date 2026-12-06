@@ -23,6 +23,8 @@ class _DefaultConfig:
     recent: int | None
     until_found: int | None
     albums: Sequence[str]
+    auto_discovery_album: bool = False
+    exclude_albums: Sequence[str] = ()
     list_albums: bool
     library: str
     list_libraries: bool

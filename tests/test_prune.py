@@ -471,7 +471,7 @@ def test_cli_rejects_overlapping_destinations(directory: str) -> None:
 def run_shared_download(
     tmp_path: Path,
     current: mock.MagicMock,
-    downloader: Callable[[PyiCloudService, Counter, PhotoAsset], DownloadResult],
+    downloader: Callable[[PyiCloudService, Counter, PhotoAsset, str], DownloadResult],
     extra: list[str] | None = None,
     exchange: StatusExchange | None = None,
 ) -> int:
@@ -507,8 +507,10 @@ def run_shared_download(
 
 def downloader_for(
     tmp_path: Path,
-) -> Callable[[PyiCloudService, Counter, PhotoAsset], DownloadResult]:
-    def download(_icloud: PyiCloudService, _counter: Counter, item: PhotoAsset) -> DownloadResult:
+) -> Callable[[PyiCloudService, Counter, PhotoAsset, str], DownloadResult]:
+    def download(
+        _icloud: PyiCloudService, _counter: Counter, item: PhotoAsset, _album: str
+    ) -> DownloadResult:
         target = tmp_path / f"{item.id}.JPG"
         if target.exists():
             return DownloadResult(False, True)

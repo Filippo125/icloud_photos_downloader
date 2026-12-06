@@ -3,6 +3,8 @@ import copy
 import datetime
 import pathlib
 import sys
+from contextlib import suppress
+from importlib.metadata import PackageNotFoundError, version
 from itertools import dropwhile
 from operator import eq, not_
 from typing import Any, Callable, Dict, Iterable, Sequence, Tuple
@@ -95,10 +97,22 @@ def add_options_for_user(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
     cloned.add_argument(
         "-a",
         "--album",
-        help="Album(s) to download, or the whole collection if not specified",
+        help="Album(s) to download into separate folders, or the whole collection if not specified",
         action="append",
         default=[],
         dest="albums",
+    )
+    cloned.add_argument(
+        "--auto-discovery-album",
+        help="Download each discovered album into its own folder, excluding Hidden and Recently Deleted",
+        action="store_true",
+    )
+    cloned.add_argument(
+        "--exclude-album",
+        help="Skip a named album during automatic discovery. Can be repeated",
+        action="append",
+        default=[],
+        dest="exclude_albums",
     )
     cloned.add_argument(
         "-l",
@@ -189,7 +203,7 @@ def add_options_for_user(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
     )
     cloned.add_argument(
         "--folder-structure",
-        help="Folder structure. If set to `none`, all photos will be placed into the download directory. Default: %(default)s",
+        help="Folder structure within the download or album directory. Use `none` for no date subfolders. Default: %(default)s",
         default="{:%Y/%m/%d}",
         type=validate_folder_structure,
     )
@@ -557,6 +571,8 @@ def map_to_config(user_ns: argparse.Namespace) -> UserConfig:
         recent=user_ns.recent,
         until_found=user_ns.until_found,
         albums=user_ns.albums,
+        auto_discovery_album=user_ns.auto_discovery_album,
+        exclude_albums=tuple(user_ns.exclude_albums),
         list_albums=user_ns.list_albums,
         library=user_ns.library,
         list_libraries=user_ns.list_libraries,
@@ -674,6 +690,7 @@ def delete_list_error(global_ns: GlobalConfig, user_nses: Sequence[UserConfig]) 
             flag
             for flag, used in (
                 ("--album", bool(user_ns.albums)),
+                ("--auto-discovery-album", user_ns.auto_discovery_album),
                 ("--recent", user_ns.recent is not None),
                 ("--until-found", user_ns.until_found is not None),
                 ("--skip-videos", user_ns.skip_videos),
@@ -739,7 +756,12 @@ def cli() -> int:
         print(format_help())
         return 0
     elif global_ns.version:
-        print(foundation.version_info_formatted())
+        version_text = foundation.version_info_formatted()
+        if foundation.version_info.version == "0.0.1":
+            # Source installations have package metadata but no CI commit stamp.
+            with suppress(PackageNotFoundError):
+                version_text = f"version:{version('icloudpd')}"
+        print(version_text)
         return 0
     else:
         # check param compatibility
@@ -751,6 +773,22 @@ def cli() -> int:
 
         elif (delete_list_message := delete_list_error(global_ns, user_nses)) is not None:
             print(delete_list_message)
+            return 2
+
+        elif any(
+            (user_ns.albums or user_ns.auto_discovery_album)
+            and (user_ns.auto_delete or user_ns.prune_orphans)
+            for user_ns in user_nses
+        ):
+            print("--auto-delete and --prune-orphans require a whole-library download")
+            return 2
+
+        elif any(
+            (len(set(user_ns.albums)) > 1 or user_ns.auto_discovery_album)
+            and (user_ns.delete_after_download or user_ns.keep_icloud_recent_days is not None)
+            for user_ns in user_nses
+        ):
+            print("iCloud deletion after downloading requires a single album or the whole library")
             return 2
 
         # check required directory param only if not list albums
@@ -969,13 +1007,21 @@ def validate_temp_suffix(suffix: str) -> str:
 
 
 def validate_folder_structure(folder_structure: str) -> str:
+    # Older versions of the fork put the album prefix in the date format.
+    folder_structure = folder_structure.removeprefix("{album}/")
+    if folder_structure == "{album}":
+        return "none"
     if lower(folder_structure) == "none":
         return "none"
     else:
         try:
-            folder_structure.format(datetime.datetime.now())
-            return folder_structure
+            sample = pathlib.PureWindowsPath(folder_structure.format(datetime.datetime.now()))
         except:  # noqa E722
             raise argparse.ArgumentTypeError(
                 f"Format {folder_structure} specified in --folder-structure is incorrect"
             ) from None
+        if sample.anchor or ".." in sample.parts:
+            raise argparse.ArgumentTypeError(
+                "--folder-structure must stay inside the download directory"
+            )
+        return folder_structure

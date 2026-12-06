@@ -55,7 +55,7 @@ class OnlyPrintFilenamesAlbumsTestCase(TestCase):
         self.assertEqual(
             result.output.splitlines(),
             [
-                os.path.join(data_dir, os.path.normpath("2018/07/31/IMG_7409.JPG")),
-                os.path.join(data_dir, os.path.normpath("2018/07/31/IMG_7409.MOV")),
+                os.path.join(data_dir, os.path.normpath("Library/2018/07/31/IMG_7409.JPG")),
+                os.path.join(data_dir, os.path.normpath("Library/2018/07/31/IMG_7409.MOV")),
             ],
         )

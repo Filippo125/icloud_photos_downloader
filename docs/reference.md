@@ -63,6 +63,17 @@ code 2 without doing anything. The rejected combinations are listed with each op
 
     An album in a folder is named by its path, as shown by
     [`--list-albums`](list-albums-parameter), e.g. `--album "Trips/2024/Italy"`.
+    Each selected album is saved in a folder with that path.
+
+(auto-discovery-album-parameter)=
+`--auto-discovery-album`
+:   Discover the albums in the selected library on each run. Downloads go into separate
+    album folders. Hidden and Recently Deleted are excluded. This overrides manual album selection.
+
+(exclude-album-parameter)=
+`--exclude-album X`
+:   Skip an album during automatic discovery. Use the full path shown by
+    [`--list-albums`](list-albums-parameter) and repeat the option to skip several albums.
 
 (list-albums-parameter)=
 `--list-albums`, `-l`

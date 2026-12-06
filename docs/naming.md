@@ -18,7 +18,7 @@ The created date is converted to the local time zone before it is formatted, so 
 
 Specifying `--folder-structure none` (in any letter case) will put all files into one folder.
 
-Albums don't get folders of their own: assets selected with [`--album`](album-parameter) are saved in the same folder structure as the rest of the library. To keep albums apart, run `icloudpd` with a different [`--directory`](directory-parameter) for each album.
+Assets selected by album go under that album's path inside the download directory. The date folders go below it. With `--folder-structure none`, files go directly into their album folder. A whole-library download uses date folders directly under the download directory.
 
 ### Formatting
 

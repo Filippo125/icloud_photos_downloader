@@ -44,7 +44,7 @@ from tqdm import tqdm
 from tqdm.contrib.logging import logging_redirect_tqdm
 from tzlocal import get_localzone
 
-from foundation.core import identity, map_, partial_1_1
+from foundation.core import identity
 from icloudpd import download, exif_datetime
 from icloudpd.activity import activity_log
 from icloudpd.authentication import authenticator
@@ -56,7 +56,7 @@ from icloudpd.filename_policies import build_filename_with_policies, create_file
 from icloudpd.log_level import LogLevel
 from icloudpd.mfa_provider import MFAProvider
 from icloudpd.password_provider import PasswordProvider
-from icloudpd.paths import local_download_path, remove_unicode_chars
+from icloudpd.paths import album_subdirectory, local_download_path, remove_unicode_chars
 from icloudpd.prune import PruneSnapshot
 from icloudpd.server import serve_app
 from icloudpd.status import Status, StatusExchange
@@ -392,7 +392,7 @@ def run_with_configs(global_config: GlobalConfig, user_configs: Sequence[UserCon
             # Clear current user during wait period to avoid misleading UI
             shared_status_exchange.clear_current_user()
             logger.info(f"Waiting for {watch_interval} sec...")
-            interval: Sequence[int] = range(1, watch_interval)
+            interval: Sequence[int] = range(watch_interval)
             iterable: Sequence[int] = (
                 interval
                 if skip_bar
@@ -546,7 +546,7 @@ def _process_all_users_once(
                     video_directory=user_config.video_directory,
                 )
                 if user_config.directory is not None
-                else (lambda _s, _c, _p: NOT_DOWNLOADED)
+                else (lambda _s, _c, _p, _album: NOT_DOWNLOADED)
             )
 
             notificator = partial(
@@ -765,6 +765,7 @@ def download_builder(
     icloud: PyiCloudService,
     counter: Counter,
     photo: PhotoAsset,
+    album_directory: str = "",
     *,
     inspect_only: bool = False,
     temp_suffix: str = ".part",
@@ -799,6 +800,8 @@ def download_builder(
             # Just use the Unix epoch
             created_date = datetime.datetime.fromtimestamp(0)
             date_path = folder_structure.format(created_date)
+
+    date_path = os.path.join(album_directory, date_path)
 
     try:
         versions, filename_overrides = disambiguate_filenames(
@@ -1500,7 +1503,7 @@ def core_single_run(
         PasswordProvider, Tuple[Callable[[str], str | None], Callable[[str, str], None]]
     ],
     passer: Callable[[PhotoAsset], bool],
-    downloader: Callable[[PyiCloudService, Counter, PhotoAsset], DownloadResult],
+    downloader: Callable[[PyiCloudService, Counter, PhotoAsset, str], DownloadResult],
     notificator: Callable[[], None],
     lp_filename_generator: Callable[[str], str],
 ) -> int:
@@ -1649,7 +1652,9 @@ def core_single_run(
                         photo_video_phrase = "photos" if user_config.skip_videos else "videos"
                     else:
                         photo_video_phrase = "photos and videos"
-                    if len(user_config.albums) == 0:
+                    if user_config.auto_discovery_album:
+                        album_phrase = " from discovered albums"
+                    elif len(user_config.albums) == 0:
                         album_phrase = ""
                     elif len(user_config.albums) == 1:
                         album_phrase = f" from album {','.join(user_config.albums)}"
@@ -1658,21 +1663,34 @@ def core_single_run(
 
                     logger.debug(f"Looking up all {photo_video_phrase}{album_phrase}...")
 
-                    albums: Iterable[PhotoAlbum] = (
-                        list(map_(library_object.albums.__getitem__, user_config.albums))
-                        if len(user_config.albums) > 0
-                        else [library_object.all]
-                    )
-                    album_lengths: Callable[[Iterable[PhotoAlbum]], Iterable[int]] = partial_1_1(
-                        map_, len
-                    )
+                    albums: list[tuple[str, PhotoAlbum]]
+                    if user_config.auto_discovery_album:
+                        excluded = {"Hidden", "Recently Deleted", *user_config.exclude_albums}
+                        albums = [
+                            (title, album)
+                            for title, album in library_object.albums.items()
+                            if title not in excluded
+                        ]
+                        if not albums:
+                            logger.info("No albums matched automatic discovery")
+                    elif user_config.albums:
+                        available = library_object.albums
+                        albums = []
+                        for title in dict.fromkeys(user_config.albums):
+                            if title in available:
+                                albums.append((title, available[title]))
+                            elif title == "All Photos":
+                                albums.append(("", library_object.all))
+                            else:
+                                logger.error("Unknown album: %s", title)
+                                return 1
+                    else:
+                        albums = [("", library_object.all)]
 
-                    def sum_(inp: Iterable[int]) -> int:
-                        return sum(inp)
-
-                    album_sizes = list(album_lengths(albums))
-                    photos_count: int | None = sum_(album_sizes)
-                    for photo_album, album_size in zip(albums, album_sizes, strict=True):
+                    for title, photo_album in albums:
+                        album_directory = album_subdirectory(title) if title else ""
+                        album_size = len(photo_album)
+                        photos_count: int | None = album_size
                         photos_enumerator: Iterable[PhotoAsset] = photo_album
 
                         # Optional: Only download the x most recent photos.
@@ -1732,7 +1750,9 @@ def core_single_run(
                             photos_count_str,
                             ",".join([_s.value for _s in user_config.sizes]),
                             photo_video_phrase,
-                            directory,
+                            os.path.join(directory, album_directory)
+                            if album_directory
+                            else directory,
                         )
 
                         consecutive_files_found = Counter(0)
@@ -1767,7 +1787,7 @@ def core_single_run(
 
                                 passer_result = passer(item)
                                 download_result = (
-                                    download_photo(consecutive_files_found, item)
+                                    download_photo(consecutive_files_found, item, album_directory)
                                     if passer_result
                                     else NOT_DOWNLOADED
                                 )
